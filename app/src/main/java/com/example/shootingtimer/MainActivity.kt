@@ -10,6 +10,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.LayoutInflater
+import android.view.WindowManager
 import android.widget.*
 import androidx.annotation.RawRes
 import androidx.appcompat.app.AlertDialog
@@ -188,6 +189,7 @@ class MainActivity : AppCompatActivity() {
         if (job?.isActive == true) return
         startButton.isEnabled = false
         cancelButton.isEnabled = true
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         job = scope.launch {
             try {
                 runSequence(currentPreset)
@@ -198,6 +200,7 @@ class MainActivity : AppCompatActivity() {
                 countdownText.text = "—"
                 throw e
             } finally {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 startButton.isEnabled = true
                 cancelButton.isEnabled = false
             }

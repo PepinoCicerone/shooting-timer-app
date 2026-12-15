@@ -1,7 +1,9 @@
 package com.example.shootingtimer
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.ToneGenerator
 import android.os.Bundle
 import android.os.Handler
@@ -10,6 +12,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.LayoutInflater
 import android.widget.*
+import androidx.annotation.RawRes
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import kotlinx.coroutines.*
@@ -98,8 +101,10 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    // ---- TTS fallback (only for exotic custom labels) ----
+
     private suspend fun speakAndWait(text: String, timeoutMs: Long = 8000) {
-        if (!ttsReady) { delay(500); return }
+        if (!ttsReady) { delay(300); return }
         withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine<Unit> { cont ->
                 pendingCallback = { if (cont.isActive) cont.resume(Unit) }
@@ -108,6 +113,62 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    // ---- Pre-recorded audio playback ----
+
+    private val audioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+
+    private suspend fun playAndWait(@RawRes resId: Int, timeoutMs: Long = 8000) {
+        withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                val mp = MediaPlayer.create(this@MainActivity, resId, audioAttributes, 0)
+                if (mp == null) {
+                    if (cont.isActive) cont.resume(Unit)
+                    return@create
+                }
+                mp.setOnCompletionListener {
+                    it.release()
+                    if (cont.isActive) cont.resume(Unit)
+                }
+                mp.setOnErrorListener { _, _, _ ->
+                    mp.release()
+                    if (cont.isActive) cont.resume(Unit)
+                    true
+                }
+                try {
+                    mp.start()
+                } catch (e: Exception) {
+                    mp.release()
+                    if (cont.isActive) cont.resume(Unit)
+                }
+                cont.invokeOnCancellation { runCatching { mp.release() } }
+            }
+        }
+    }
+
+    private fun play(@RawRes resId: Int) {
+        val mp = MediaPlayer.create(this, resId, audioAttributes, 0) ?: return
+        mp.setOnCompletionListener { it.release() }
+        mp.start()
+    }
+
+    private fun seriesLabelToRes(label: String): Int? {
+        return when (label.trim().lowercase()) {
+            "5 seconds series"  -> R.raw.cmd_series_5s
+            "10 seconds series" -> R.raw.cmd_series_10s
+            "15 seconds series" -> R.raw.cmd_series_15s
+            "20 seconds series" -> R.raw.cmd_series_20s
+            "30 seconds series" -> R.raw.cmd_series_30s
+            else -> null
+        }
+    }
+
+    // ---- Sequence control ----
 
     private fun startSequence() {
         if (job?.isActive == true) return
@@ -143,14 +204,25 @@ class MainActivity : AppCompatActivity() {
     private suspend fun runSequence(p: Preset) {
         // Preparation
         statusText.text = "Preparation"
-        speakAndWait(p.seriesLabel)
-        speakAndWait("Load")
+
+        // Series label — pre-recorded if we have a match, else TTS, else tiny pause
+        val seriesRes = seriesLabelToRes(p.seriesLabel)
+        if (seriesRes != null) {
+            playAndWait(seriesRes)
+        } else if (ttsReady) {
+            speakAndWait(p.seriesLabel)
+        } else {
+            delay(300)
+        }
+
+        // Load — always pre-recorded
+        playAndWait(R.raw.cmd_load)
+
         countdown(p.prepTimeSec)
 
-        // Attention — speak and countdown concurrently
+        // Attention — audio plays concurrently with the countdown
         statusText.text = "Attention"
-        if (ttsReady) tts.speak("Attention", TextToSpeech.QUEUE_FLUSH, null,
-            UUID.randomUUID().toString())
+        play(R.raw.cmd_attention)
         countdown(p.attentionTimeSec)
 
         // Series
@@ -160,11 +232,10 @@ class MainActivity : AppCompatActivity() {
         toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 500)
         delay(500)
 
-        // Unload
-        speakAndWait("Unload")
+        // Unload — always pre-recorded
+        playAndWait(R.raw.cmd_unload)
     }
 
-    /** Accurate countdown: adjusts each tick against wall-clock to avoid drift. */
     private suspend fun countdown(seconds: Int) {
         val startTime = System.currentTimeMillis()
         for (i in seconds downTo 1) {
@@ -176,7 +247,7 @@ class MainActivity : AppCompatActivity() {
         countdownText.text = "0"
     }
 
-    // ---------- Preset management ----------
+    // ---- Preset persistence (unchanged) ----
 
     private fun loadPresets() {
         presets.clear()

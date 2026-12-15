@@ -124,13 +124,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun playAndWait(@RawRes resId: Int, timeoutMs: Long = 8000) {
-        withTimeoutOrNull(timeoutMs) {
-            suspendCancellableCoroutine<Unit> { cont ->
-                val mp = MediaPlayer.create(this@MainActivity, resId, audioAttributes, 0)
-                if (mp == null) {
-                    if (cont.isActive) cont.resume(Unit)
-                    return@create
-                }
+    withTimeoutOrNull(timeoutMs) {
+        suspendCancellableCoroutine<Unit> { cont ->
+            val mp = MediaPlayer.create(this@MainActivity, resId, audioAttributes, 0)
+            if (mp == null) {
+                if (cont.isActive) cont.resume(Unit)
+            } else {
                 mp.setOnCompletionListener {
                     it.release()
                     if (cont.isActive) cont.resume(Unit)
@@ -150,6 +149,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+}
 
     private fun play(@RawRes resId: Int) {
         val mp = MediaPlayer.create(this, resId, audioAttributes, 0) ?: return

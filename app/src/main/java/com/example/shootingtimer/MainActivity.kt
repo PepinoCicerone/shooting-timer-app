@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.media.ToneGenerator
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -26,7 +25,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tts: TextToSpeech
     private var ttsReady = false
-    private val toneGen by lazy { ToneGenerator(AudioManager.STREAM_ALARM, 100) }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingCallback: (() -> Unit)? = null
 
@@ -123,6 +121,22 @@ class MainActivity : AppCompatActivity() {
             .build()
     }
 
+    private suspend fun beepAndWait() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val origVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        if (origVol < maxVol) {
+            am.setStreamVolume(AudioManager.STREAM_ALARM, maxVol, 0)
+        }
+        try {
+            playAndWait(R.raw.cmd_beep)
+        } finally {
+            if (am.getStreamVolume(AudioManager.STREAM_ALARM) != origVol) {
+                am.setStreamVolume(AudioManager.STREAM_ALARM, origVol, 0)
+            }
+        }
+    }
+
     private suspend fun playAndWait(@RawRes resId: Int, timeoutMs: Long = 8000) {
     withTimeoutOrNull(timeoutMs) {
         suspendCancellableCoroutine<Unit> { cont ->
@@ -193,7 +207,6 @@ class MainActivity : AppCompatActivity() {
     private fun cancelSequence() {
         job?.cancel()
         tts.stop()
-        toneGen.stopTone()
         pendingCallback = null
         statusText.text = "Cancelled"
         countdownText.text = "—"
@@ -227,10 +240,9 @@ class MainActivity : AppCompatActivity() {
 
         // Series
         statusText.text = "Series"
-        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 500)
+        beepAndWait()
         countdown(p.seriesTimeSec)
-        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 500)
-        delay(500)
+        beepAndWait()
 
         // Unload — always pre-recorded
         playAndWait(R.raw.cmd_unload)
@@ -342,6 +354,5 @@ class MainActivity : AppCompatActivity() {
         job?.cancel()
         scope.cancel()
         tts.shutdown()
-        toneGen.release()
     }
 }
